@@ -128,7 +128,7 @@ async function markMissingCheckoutsAtMidnight() {
         date: { $lte: todayIST }
       },
       {
-        $set: { status: 'MISSING_CHECKOUT' }
+        $set: { status: 'MISSING_CHECKOUT', attendanceCategory: 'FULL_DAY_ABSENT' }
       }
     );
     console.info(

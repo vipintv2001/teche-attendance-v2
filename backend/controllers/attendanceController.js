@@ -2,11 +2,16 @@ const Employee = require('../models/Employee');
 const Attendance = require('../models/Attendance');
 const Holiday = require('../models/Holiday');
 const {
-  REQUIRED_SHIFT_MINUTES,
-  HALF_DAY_SHIFT_MINUTES,
+  RULE_EFFECTIVE_DATE,
+  getShiftTargetMinutes,
   getTodayIST,
   calculateShiftDurations
 } = require('../utils/istTime');
+const {
+  isCheckInLateIST,
+  evaluateAttendanceClassification,
+  enrichAttendanceRecord
+} = require('../utils/attendanceRules');
 const { setDeviceTokenCookie } = require('../utils/cookieUtils');
 const { findBoundEmployee, sanitizeEmployee } = require('../utils/deviceLookup');
 const {
@@ -108,7 +113,7 @@ async function getSession(req, res) {
       return res.json({
         state: 'CURRENTLY_WORKING',
         employee: sanitizeEmployee(employee),
-        shift: todayShift
+        shift: enrichAttendanceRecord(todayShift)
       });
     }
 
@@ -116,14 +121,14 @@ async function getSession(req, res) {
       return res.json({
         state: 'SHIFT_COMPLETED',
         employee: sanitizeEmployee(employee),
-        shift: todayShift
+        shift: enrichAttendanceRecord(todayShift)
       });
     }
 
     return res.json({
       state: 'LOCKED_PENDING_ADMIN_APPROVAL',
       employee: sanitizeEmployee(employee),
-      missedShift: todayShift
+      missedShift: enrichAttendanceRecord(todayShift)
     });
   } catch (err) {
     console.error('getSession error:', err);
@@ -209,29 +214,32 @@ async function checkIn(req, res) {
         return res.json({
           state: 'CURRENTLY_WORKING',
           employee: sanitizeEmployee(employee),
-          shift: existingToday
+          shift: enrichAttendanceRecord(existingToday)
         });
       }
       if (existingToday.status === 'COMPLETED') {
         return res.status(409).json({
           state: 'SHIFT_COMPLETED',
           employee: sanitizeEmployee(employee),
-          shift: existingToday,
+          shift: enrichAttendanceRecord(existingToday),
           error: 'You have already completed your shift for today.'
         });
       }
       return res.status(403).json({
         state: 'LOCKED_PENDING_ADMIN_APPROVAL',
         employee: sanitizeEmployee(employee),
-        missedShift: existingToday,
+        missedShift: enrichAttendanceRecord(existingToday),
         error: 'Your shift requires Admin approval.'
       });
     }
 
     const checkInTime = new Date();
+    const targetMinutes = getShiftTargetMinutes(todayIST, false);
     const estCheckOutTime = new Date(
-      checkInTime.getTime() + REQUIRED_SHIFT_MINUTES * 60 * 1000
+      checkInTime.getTime() + targetMinutes * 60 * 1000
     );
+    const isLateCheckIn =
+      todayIST >= RULE_EFFECTIVE_DATE ? isCheckInLateIST(checkInTime) : false;
 
     const shift = await Attendance.create({
       employeeId: employee.employeeId,
@@ -240,13 +248,15 @@ async function checkIn(req, res) {
       checkInTime,
       estCheckOutTime,
       status: 'CURRENTLY_WORKING',
+      isLateCheckIn,
+      attendanceCategory: 'PENDING',
       checkInMethod: req.locationMethod || 'OFFICE_WIFI'
     });
 
     return res.status(201).json({
       state: 'SHIFT_STARTED',
       employee: sanitizeEmployee(employee),
-      shift
+      shift: enrichAttendanceRecord(shift)
     });
   } catch (err) {
     console.error('checkIn error:', err);
@@ -260,13 +270,7 @@ async function checkIn(req, res) {
 async function checkOut(req, res) {
   try {
     const { dailyTask, platform = '', screenSize = '' } = req.body || {};
-    const trimmedTask = String(dailyTask || '').trim();
-
-    if (!trimmedTask) {
-      return res.status(400).json({
-        error: 'Please enter your Daily Work Summary before checking out.'
-      });
-    }
+    const trimmedTask = String(dailyTask || '').trim() || 'Updated in ClickUp';
 
     const employee = await findBoundEmployee(req, platform, screenSize);
     if (!employee) {
@@ -290,9 +294,9 @@ async function checkOut(req, res) {
       });
     }
 
-    // Determine target requirement: check if today is a half-day
+    // Determine target requirement: check if today is a half-day and whether new 8h rule is active
     const holidayToday = await Holiday.findOne({ date: todayIST });
-    const targetMinutes = holidayToday?.type === 'HALF_DAY' ? HALF_DAY_SHIFT_MINUTES : REQUIRED_SHIFT_MINUTES;
+    const targetMinutes = getShiftTargetMinutes(todayIST, holidayToday?.type === 'HALF_DAY');
 
     const checkOutTime = new Date();
     const { totalWorkedMinutes, shortfallMinutes } = calculateShiftDurations(
@@ -301,18 +305,28 @@ async function checkOut(req, res) {
       targetMinutes
     );
 
+    const classification = evaluateAttendanceClassification({
+      checkInTime: shift.checkInTime,
+      checkOutTime,
+      workedMinutes: totalWorkedMinutes,
+      status: 'COMPLETED',
+      date: todayIST
+    });
+
     shift.checkOutTime = checkOutTime;
     shift.totalWorkedMinutes = totalWorkedMinutes;
     shift.shortfallMinutes = shortfallMinutes;
     shift.dailyTask = trimmedTask;
     shift.status = 'COMPLETED';
+    shift.isLateCheckIn = classification.isLateCheckIn;
+    shift.attendanceCategory = classification.attendanceCategory;
     shift.checkOutMethod = req.locationMethod || await resolveCheckOutMethod(req);
     await shift.save();
 
     return res.json({
       state: 'SHIFT_COMPLETED',
       employee: sanitizeEmployee(employee),
-      shift
+      shift: enrichAttendanceRecord(shift)
     });
   } catch (err) {
     console.error('checkOut error:', err);
@@ -405,13 +419,15 @@ async function getMyHistory(req, res) {
         .lean()
     ]);
 
+    const enrichedRecords = records.map(enrichAttendanceRecord);
+
     const holidayByDate = new Map();
     for (const h of holidays) {
       holidayByDate.set(h.date, h);
     }
 
     const recordByDate = new Map();
-    for (const r of records) {
+    for (const r of enrichedRecords) {
       recordByDate.set(r.date, r);
     }
 
@@ -421,7 +437,10 @@ async function getMyHistory(req, res) {
 
     let workingDaysElapsed = 0;
     let presentDays = 0;
-    let absentDays = 0;
+    let fullDayAbsentDays = 0;
+    let halfDayAbsentDays = 0;
+    let quarterDayAbsentDays = 0;
+    let lateCheckInDays = 0;
     let totalWorkedMinutes = 0;
     let totalShortfallMinutes = 0;
 
@@ -433,7 +452,7 @@ async function getMyHistory(req, res) {
       const holiday = holidayByDate.get(dateStr);
       const isFullHoliday = holiday?.type === 'HOLIDAY';
       const isHalfDay = holiday?.type === 'HALF_DAY';
-      const targetMinutes = isHalfDay ? HALF_DAY_SHIFT_MINUTES : REQUIRED_SHIFT_MINUTES;
+      const targetMinutes = getShiftTargetMinutes(dateStr, isHalfDay);
 
       // Only count working days that have already occurred or are today
       if (dateStr <= todayIST && !isSunday && !isFullHoliday) {
@@ -441,18 +460,30 @@ async function getMyHistory(req, res) {
         const record = recordByDate.get(dateStr);
 
         if (record) {
-          presentDays += 1;
-          const worked = Number(record.totalWorkedMinutes) || 0;
-          totalWorkedMinutes += worked;
+          if (record.isLateCheckIn) {
+            lateCheckInDays += 1;
+          }
 
+          if (record.attendanceCategory === 'PRESENT') {
+            presentDays += 1;
+          } else if (record.attendanceCategory === 'QUARTER_DAY_ABSENT') {
+            quarterDayAbsentDays += 1;
+          } else if (record.attendanceCategory === 'HALF_DAY_ABSENT') {
+            halfDayAbsentDays += 1;
+          } else if (record.attendanceCategory === 'FULL_DAY_ABSENT') {
+            fullDayAbsentDays += 1;
+          }
+
+          const worked = Number(record.totalWorkedMinutes) || 0;
           if (record.status === 'COMPLETED') {
+            totalWorkedMinutes += worked;
             totalShortfallMinutes += Math.max(0, targetMinutes - worked);
           } else if (record.status === 'MISSING_CHECKOUT') {
             totalShortfallMinutes += targetMinutes;
           }
         } else if (dateStr < todayIST) {
           // Past elapsed working day without attendance record
-          absentDays += 1;
+          fullDayAbsentDays += 1;
           totalShortfallMinutes += targetMinutes;
         }
       }
@@ -462,12 +493,15 @@ async function getMyHistory(req, res) {
       employee: sanitizeEmployee(employee),
       yearMonth,
       todayIST,
-      records,
+      records: enrichedRecords,
       holidays,
       summary: {
         workingDaysElapsed,
         presentDays,
-        absentDays,
+        fullDayAbsentDays,
+        halfDayAbsentDays,
+        quarterDayAbsentDays,
+        lateCheckInDays,
         totalWorkedMinutes,
         totalShortfallMinutes
       }

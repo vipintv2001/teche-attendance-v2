@@ -1,13 +1,13 @@
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable/es';
 import {
-  REQUIRED_SHIFT_MINUTES,
-  HALF_DAY_SHIFT_MINUTES,
   formatDuration,
   formatTime12hIST,
   formatDatePretty,
-  getDaysInMonth
+  getDaysInMonth,
+  getShiftTargetMinutesClient
 } from './timeUtils.js';
+import { getCategoryMeta } from './attendanceDisplay.js';
 
 export function generateDailyAttendancePdf({
   dateStr,
@@ -27,8 +27,8 @@ export function generateDailyAttendancePdf({
   const isFuture = dateStr > todayIST;
   const isFullHoliday = holiday?.type === 'HOLIDAY';
   const isHalfDay = holiday?.type === 'HALF_DAY';
-  const targetShiftMinutes = isHalfDay ? HALF_DAY_SHIFT_MINUTES : REQUIRED_SHIFT_MINUTES;
-  const targetShiftLabel = isHalfDay ? '3h 45m (225 mins) [Half-Day]' : '7h 30m (450 mins)';
+  const targetShiftMinutes = getShiftTargetMinutesClient(dateStr, isHalfDay);
+  const targetShiftLabel = `${formatDuration(targetShiftMinutes)} (${targetShiftMinutes} mins)${isHalfDay ? ' [Half-Day]' : ''}`;
 
   doc.setFontSize(15);
   doc.setTextColor(15, 23, 42);
@@ -63,6 +63,10 @@ export function generateDailyAttendancePdf({
             ? formatDuration(targetShiftMinutes)
             : '--';
 
+      const lateStr = record.isLateCheckIn ? 'YES' : 'No';
+      const catMeta = getCategoryMeta(record.attendanceCategory);
+      const statusLabel = catMeta.label;
+
       return [
         emp.employeeId,
         emp.name,
@@ -70,19 +74,20 @@ export function generateDailyAttendancePdf({
         record.checkOutTime ? formatTime12hIST(record.checkOutTime) : '--',
         workedStr,
         shortfallStr,
-        record.status,
+        lateStr,
+        statusLabel,
         record.dailyTask || '--'
       ];
     }
 
     if (isSunday) {
-      return [emp.employeeId, emp.name, '--', '--', '--', '--', 'HOLIDAY', 'Sunday Holiday'];
+      return [emp.employeeId, emp.name, '--', '--', '--', '--', '--', 'HOLIDAY', 'Sunday Holiday'];
     }
     if (isFullHoliday) {
-      return [emp.employeeId, emp.name, '--', '--', '--', '--', 'HOLIDAY', holiday.title];
+      return [emp.employeeId, emp.name, '--', '--', '--', '--', '--', 'HOLIDAY', holiday.title];
     }
     if (isFuture) {
-      return [emp.employeeId, emp.name, '--', '--', '--', '--', 'UPCOMING', '--'];
+      return [emp.employeeId, emp.name, '--', '--', '--', '--', '--', 'UPCOMING', '--'];
     }
 
     return [
@@ -92,7 +97,8 @@ export function generateDailyAttendancePdf({
       '--',
       '0h 0m',
       formatDuration(targetShiftMinutes),
-      'ABSENT',
+      '--',
+      'Full Day Absent',
       '--'
     ];
   });
@@ -106,9 +112,10 @@ export function generateDailyAttendancePdf({
         'Check-In',
         'Check-Out',
         'Total Time',
-        `Shortfall (vs ${isHalfDay ? '3h 45m' : '7h 30m'})`,
+        `Shortfall (vs ${formatDuration(targetShiftMinutes)})`,
+        'Late (>10:15)',
         'Status',
-        'Daily Activity Summary'
+        'Notes'
       ]
     ],
     body,
@@ -125,28 +132,39 @@ export function generateDailyAttendancePdf({
       fontStyle: 'bold'
     },
     columnStyles: {
-      0: { cellWidth: 68 },
-      1: { cellWidth: 115 },
-      2: { cellWidth: 62 },
-      3: { cellWidth: 62 },
-      4: { cellWidth: 58 },
-      5: { cellWidth: 88 },
-      6: { cellWidth: 82 },
-      7: { cellWidth: 'auto' }
+      0: { cellWidth: 64 },
+      1: { cellWidth: 110 },
+      2: { cellWidth: 58 },
+      3: { cellWidth: 58 },
+      4: { cellWidth: 54 },
+      5: { cellWidth: 82 },
+      6: { cellWidth: 62, halign: 'center' },
+      7: { cellWidth: 96 },
+      8: { cellWidth: 'auto' }
     },
     didParseCell(data) {
-      if (data.section === 'body' && data.column.index === 6) {
+      if (data.section === 'body' && data.column.index === 7) {
         const val = String(data.cell.raw || '');
-        if (val === 'ABSENT' || val === 'MISSING_CHECKOUT') {
+        if (val === 'Full Day Absent') {
           data.cell.styles.textColor = [185, 28, 28];
           data.cell.styles.fontStyle = 'bold';
-        } else if (val === 'COMPLETED') {
+        } else if (val === 'Half Day Absent') {
+          data.cell.styles.textColor = [194, 65, 12];
+          data.cell.styles.fontStyle = 'bold';
+        } else if (val === 'Quarter Day Absent') {
+          data.cell.styles.textColor = [180, 83, 9];
+          data.cell.styles.fontStyle = 'bold';
+        } else if (val === 'Present') {
           data.cell.styles.textColor = [4, 120, 87];
           data.cell.styles.fontStyle = 'bold';
         } else if (val === 'HOLIDAY') {
           data.cell.styles.textColor = [180, 83, 9];
           data.cell.styles.fontStyle = 'bold';
         }
+      }
+      if (data.section === 'body' && data.column.index === 6 && data.cell.raw === 'YES') {
+        data.cell.styles.textColor = [126, 34, 206];
+        data.cell.styles.fontStyle = 'bold';
       }
     }
   });
@@ -183,7 +201,7 @@ export function generateMonthlySummaryPdf({
   doc.setFontSize(10);
   doc.setTextColor(71, 85, 105);
   doc.text(
-    `Ledger Period: ${yearMonth}   |   Elapsed Working Days (Excl. Sundays & Holidays): ${elapsedWorkingDays.length}   |   Standard Shift: 7h 30m / Half-Day: 3h 45m`,
+    `Ledger Period: ${yearMonth}   |   Elapsed Working Days (Excl. Sundays & Holidays): ${elapsedWorkingDays.length}   |   Standard Shift: 8h 00m / Half-Day: 4h 00m`,
     40,
     56
   );
@@ -192,47 +210,48 @@ export function generateMonthlySummaryPdf({
 
   const body = activeEmployees.map((emp) => {
     let presentDays = 0;
+    let fullAbsentDays = 0;
+    let halfAbsentDays = 0;
+    let quarterAbsentDays = 0;
+    let lateDays = 0;
     let totalWorkedMinutes = 0;
-    let expectedMinutes = 0;
-    let totalShortfallMinutes = 0;
 
     for (const dayInfo of elapsedWorkingDays) {
-      const h = holidayMap.get(dayInfo.dateStr);
-      const isHalfDay = h?.type === 'HALF_DAY';
-      const targetMins = isHalfDay ? HALF_DAY_SHIFT_MINUTES : REQUIRED_SHIFT_MINUTES;
-
       const record = recordsByKey.get(`${emp.employeeId}__${dayInfo.dateStr}`);
       if (record) {
-        presentDays += 1;
-        expectedMinutes += targetMins;
-        const worked = Number(record.totalWorkedMinutes) || 0;
-        totalWorkedMinutes += worked;
+        if (record.isLateCheckIn) {
+          lateDays += 1;
+        }
+        if (record.attendanceCategory === 'PRESENT') {
+          presentDays += 1;
+        } else if (record.attendanceCategory === 'QUARTER_DAY_ABSENT') {
+          quarterAbsentDays += 1;
+        } else if (record.attendanceCategory === 'HALF_DAY_ABSENT') {
+          halfAbsentDays += 1;
+        } else if (record.attendanceCategory === 'FULL_DAY_ABSENT') {
+          fullAbsentDays += 1;
+        }
 
         if (record.status === 'COMPLETED') {
-          totalShortfallMinutes += Math.max(0, targetMins - worked);
-        } else if (record.status === 'MISSING_CHECKOUT') {
-          totalShortfallMinutes += targetMins;
+          totalWorkedMinutes += Number(record.totalWorkedMinutes) || 0;
         }
+      } else if (dayInfo.dateStr < todayIST) {
+        fullAbsentDays += 1;
       }
     }
 
     const totalWorkingDays = elapsedWorkingDays.length;
-    const absentDays = Math.max(0, totalWorkingDays - presentDays);
-    const attendancePct =
-      totalWorkingDays > 0
-        ? `${((presentDays / totalWorkingDays) * 100).toFixed(1)}%`
-        : '0.0%';
 
     return [
       emp.employeeId,
       emp.name,
       String(totalWorkingDays),
       String(presentDays),
-      String(absentDays),
-      formatDuration(totalWorkedMinutes),
-      formatDuration(expectedMinutes),
-      formatDuration(totalShortfallMinutes),
-      attendancePct
+      String(fullAbsentDays),
+      String(halfAbsentDays),
+      String(quarterAbsentDays),
+      String(lateDays),
+      formatDuration(totalWorkedMinutes)
     ];
   });
 
@@ -242,13 +261,13 @@ export function generateMonthlySummaryPdf({
       [
         'Emp ID',
         'Employee Name',
-        'Total Working Days',
-        'Total Present Days',
-        'Total Absent Days',
-        'Total Working Hours',
-        'Expected Hours',
-        'Total Shortfall Hours',
-        'Attendance %'
+        'Working Days',
+        'Present',
+        'Full Absent',
+        'Half Absent',
+        'Quarter Absent',
+        'Late (>10:15)',
+        'Total Worked Hours'
       ]
     ],
     body,

@@ -22,13 +22,13 @@ import {
   postUpdateOfficeIp
 } from '../api/client';
 import {
-  REQUIRED_SHIFT_MINUTES,
-  HALF_DAY_SHIFT_MINUTES,
   formatDuration,
   formatTime24hIST,
   getDaysInMonth,
+  getShiftTargetMinutesClient,
   getTodayISTClient
 } from '../utils/timeUtils';
+import { getCategoryMeta } from '../utils/attendanceDisplay';
 import {
   generateDailyAttendancePdf,
   generateMonthlySummaryPdf
@@ -571,7 +571,7 @@ export default function AdminLedger() {
                           </span>
                           {isHalfDay && (
                             <span className="rounded bg-indigo-800 px-1 py-0.2 text-[9px] font-extrabold text-indigo-200">
-                              3h 45m
+                              {formatDuration(getShiftTargetMinutesClient(d.dateStr, true))}
                             </span>
                           )}
                           <button
@@ -664,7 +664,7 @@ export default function AdminLedger() {
                       const holiday = holidayByDate.get(d.dateStr);
                       const isFullHoliday = holiday?.type === 'HOLIDAY';
                       const isHalfDay = holiday?.type === 'HALF_DAY';
-                      const targetMinutes = isHalfDay ? HALF_DAY_SHIFT_MINUTES : REQUIRED_SHIFT_MINUTES;
+                      const targetMinutes = getShiftTargetMinutesClient(d.dateStr, isHalfDay);
 
                       if (d.isSunday || isFullHoliday) {
                         return (
@@ -749,8 +749,8 @@ export default function AdminLedger() {
                       const isCompleted = record.status === 'COMPLETED';
                       const isMissing = record.status === 'MISSING_CHECKOUT';
                       const workedMinutes = Number(record.totalWorkedMinutes) || 0;
-                      const metTarget = isCompleted && workedMinutes >= targetMinutes;
                       const shortfall = Math.max(0, targetMinutes - workedMinutes);
+                      const catMeta = getCategoryMeta(record.attendanceCategory);
 
                       return (
                         <React.Fragment key={`${emp.employeeId}-${d.dateStr}`}>
@@ -762,10 +762,17 @@ export default function AdminLedger() {
                               });
                               setShowOverrideModal(true);
                             }}
-                            className="cursor-pointer border-r border-slate-100 px-1.5 py-2.5 text-center font-medium text-slate-700 hover:bg-indigo-50"
+                            className={`cursor-pointer border-r border-slate-100 px-1.5 py-2.5 text-center font-medium text-slate-700 hover:bg-indigo-50 ${
+                              record.isLateCheckIn ? 'bg-purple-50/70' : ''
+                            }`}
                             title={record.dailyTask || ''}
                           >
-                            {formatTime24hIST(record.checkInTime)}
+                            <div>{formatTime24hIST(record.checkInTime)}</div>
+                            {record.isLateCheckIn && (
+                              <span className="mt-0.5 inline-block rounded bg-purple-100 px-1 py-0.2 text-[9px] font-extrabold text-purple-800">
+                                LATE
+                              </span>
+                            )}
                           </td>
 
                           <td
@@ -802,25 +809,24 @@ export default function AdminLedger() {
                               });
                               setShowOverrideModal(true);
                             }}
-                            className={`cursor-pointer border-r border-slate-200 px-1.5 py-2.5 text-center font-bold hover:opacity-90 ${
-                              isCompleted
-                                ? metTarget
-                                  ? 'bg-emerald-50 text-emerald-700'
-                                  : 'bg-rose-50 text-rose-700'
-                                : isMissing
-                                  ? 'bg-rose-50 text-rose-700'
-                                  : 'bg-indigo-50 text-indigo-700'
-                            }`}
-                            title={record.dailyTask || ''}
+                            className={`cursor-pointer border-r border-slate-200 px-1.5 py-2.5 text-center font-bold hover:opacity-90 ${catMeta.cellClass}`}
+                            title={`${catMeta.label}${record.dailyTask ? ` — ${record.dailyTask}` : ''}`}
                           >
                             {isCompleted ? (
                               <div>
                                 <div>{formatDuration(workedMinutes)}</div>
-                                {shortfall > 0 && (
-                                  <div className="text-[10px] font-semibold text-rose-600">
-                                    -{formatDuration(shortfall)}
-                                  </div>
-                                )}
+                                <div className="mt-0.5 flex items-center justify-center gap-1">
+                                  <span
+                                    className={`rounded px-1 py-0.2 text-[9px] font-extrabold ${catMeta.badgeClass}`}
+                                  >
+                                    {catMeta.shortCode}
+                                  </span>
+                                  {shortfall > 0 && (
+                                    <span className="text-[10px] font-semibold text-rose-600">
+                                      -{formatDuration(shortfall)}
+                                    </span>
+                                  )}
+                                </div>
                               </div>
                             ) : isMissing ? (
                               'LOCKED'

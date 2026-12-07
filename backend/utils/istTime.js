@@ -1,5 +1,15 @@
-const REQUIRED_SHIFT_MINUTES = 450; // 7 hours 30 minutes
-const HALF_DAY_SHIFT_MINUTES = 225; // 3 hours 45 minutes
+const RULE_EFFECTIVE_DATE = '2026-12-08';
+const REQUIRED_SHIFT_MINUTES = 480; // 8 hours 00 minutes
+const HALF_DAY_SHIFT_MINUTES = 240; // 4 hours 00 minutes
+const LEGACY_REQUIRED_SHIFT_MINUTES = 450; // 7 hours 30 minutes (before 2026-12-08)
+const LEGACY_HALF_DAY_SHIFT_MINUTES = 225; // 3 hours 45 minutes (before 2026-12-08)
+
+function getShiftTargetMinutes(dateStr, isHalfDay = false) {
+  if (dateStr && dateStr < RULE_EFFECTIVE_DATE) {
+    return isHalfDay ? LEGACY_HALF_DAY_SHIFT_MINUTES : LEGACY_REQUIRED_SHIFT_MINUTES;
+  }
+  return isHalfDay ? HALF_DAY_SHIFT_MINUTES : REQUIRED_SHIFT_MINUTES;
+}
 
 /**
  * Returns current date in Asia/Kolkata (IST) formatted as "YYYY-MM-DD".
@@ -33,7 +43,7 @@ function parseISTDateTime(dateStr, hhmmStr) {
 }
 
 /**
- * Computes worked and shortfall minutes against the target requirement (default 450 min, or 225 for half-day).
+ * Computes worked and shortfall minutes against the target requirement (default 480 min, or 240 for half-day).
  */
 function calculateShiftDurations(checkInTime, checkOutTime, targetMinutes = REQUIRED_SHIFT_MINUTES) {
   const diffMs = checkOutTime.getTime() - checkInTime.getTime();
@@ -43,8 +53,12 @@ function calculateShiftDurations(checkInTime, checkOutTime, targetMinutes = REQU
 }
 
 module.exports = {
+  RULE_EFFECTIVE_DATE,
   REQUIRED_SHIFT_MINUTES,
   HALF_DAY_SHIFT_MINUTES,
+  LEGACY_REQUIRED_SHIFT_MINUTES,
+  LEGACY_HALF_DAY_SHIFT_MINUTES,
+  getShiftTargetMinutes,
   getTodayIST,
   parseISTDateTime,
   calculateShiftDurations

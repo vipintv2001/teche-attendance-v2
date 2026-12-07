@@ -3,12 +3,15 @@ const Attendance = require('../models/Attendance');
 const Holiday = require('../models/Holiday');
 const Settings = require('../models/Settings');
 const {
-  REQUIRED_SHIFT_MINUTES,
-  HALF_DAY_SHIFT_MINUTES,
+  getShiftTargetMinutes,
   getTodayIST,
   parseISTDateTime,
   calculateShiftDurations
 } = require('../utils/istTime');
+const {
+  evaluateAttendanceClassification,
+  enrichAttendanceRecord
+} = require('../utils/attendanceRules');
 const {
   ONE_DAY_MS,
   getCookieOptions,
@@ -183,8 +186,8 @@ async function getMonthlyLedger(req, res) {
       todayIST,
       authenticated: verifyAdminToken(token),
       employees: safeEmployees,
-      records,
-      pendingApprovals,
+      records: records.map(enrichAttendanceRecord),
+      pendingApprovals: pendingApprovals.map(enrichAttendanceRecord),
       holidays
     });
   } catch (err) {
@@ -392,9 +395,9 @@ async function manualOverride(req, res) {
 
     const checkInTime = parseISTDateTime(cleanDate, parsedInHHMM);
 
-    // Check if target date is marked as HALF_DAY in Holiday collection
+    // Check if target date is marked as HALF_DAY in Holiday collection and apply effective date rules
     const holidayOnDate = await Holiday.findOne({ date: cleanDate });
-    const targetShiftMinutes = holidayOnDate?.type === 'HALF_DAY' ? HALF_DAY_SHIFT_MINUTES : REQUIRED_SHIFT_MINUTES;
+    const targetShiftMinutes = getShiftTargetMinutes(cleanDate, holidayOnDate?.type === 'HALF_DAY');
 
     const estCheckOutTime = new Date(
       checkInTime.getTime() + targetShiftMinutes * 60 * 1000
@@ -408,6 +411,14 @@ async function manualOverride(req, res) {
     const trimmedNotes = String(dailyTask || '').trim();
 
     if (normalizedStatus === 'CURRENTLY_WORKING') {
+      const classification = evaluateAttendanceClassification({
+        checkInTime,
+        checkOutTime: null,
+        workedMinutes: 0,
+        status: 'CURRENTLY_WORKING',
+        date: cleanDate
+      });
+
       const updated = await Attendance.findOneAndUpdate(
         { employeeId: normalizedId, date: cleanDate },
         {
@@ -422,13 +433,15 @@ async function manualOverride(req, res) {
             shortfallMinutes: 0,
             dailyTask: trimmedNotes,
             status: 'CURRENTLY_WORKING',
+            isLateCheckIn: classification.isLateCheckIn,
+            attendanceCategory: classification.attendanceCategory,
             checkInMethod: existing?.checkInMethod || 'ADMIN_MANUAL',
             checkOutMethod: null
           }
         },
         { upsert: true, new: true, runValidators: true }
       );
-      return res.json({ shift: updated });
+      return res.json({ shift: enrichAttendanceRecord(updated) });
     }
 
     const parsedOutHHMM = normalizeHHMM(checkOutHHMM);
@@ -451,6 +464,14 @@ async function manualOverride(req, res) {
       targetShiftMinutes
     );
 
+    const classification = evaluateAttendanceClassification({
+      checkInTime,
+      checkOutTime,
+      workedMinutes: totalWorkedMinutes,
+      status: 'COMPLETED',
+      date: cleanDate
+    });
+
     const updated = await Attendance.findOneAndUpdate(
       { employeeId: normalizedId, date: cleanDate },
       {
@@ -466,6 +487,8 @@ async function manualOverride(req, res) {
           dailyTask:
             trimmedNotes || existing?.dailyTask || 'Approved by Admin',
           status: 'COMPLETED',
+          isLateCheckIn: classification.isLateCheckIn,
+          attendanceCategory: classification.attendanceCategory,
           checkInMethod: existing?.checkInMethod || 'ADMIN_MANUAL',
           checkOutMethod: 'ADMIN_APPROVED'
         }
@@ -473,7 +496,7 @@ async function manualOverride(req, res) {
       { upsert: true, new: true, runValidators: true }
     );
 
-    return res.json({ shift: updated });
+    return res.json({ shift: enrichAttendanceRecord(updated) });
   } catch (err) {
     console.error('manualOverride error:', err);
     return res.status(500).json({ error: 'Failed to save manual attendance record.' });

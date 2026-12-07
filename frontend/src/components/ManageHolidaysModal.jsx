@@ -60,7 +60,7 @@ export default function ManageHolidaysModal({
                 Custom Public Holidays & Half-Days
               </h2>
               <p className="text-xs text-slate-500">
-                Exclude holidays from absent counts or set 3h 45m target for half-days
+                Exclude holidays from absent counts or set 4h 00m target for half-days
               </p>
             </div>
           </div>
@@ -108,7 +108,7 @@ export default function ManageHolidaysModal({
                 className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-900 outline-none focus:border-indigo-500"
               >
                 <option value="HOLIDAY">Full Public Holiday (No Shift)</option>
-                <option value="HALF_DAY">Half-Day (3h 45m Shift)</option>
+                <option value="HALF_DAY">Half-Day (4h 00m Shift)</option>
               </select>
             </div>
           </div>
@@ -165,7 +165,7 @@ export default function ManageHolidaysModal({
                             : 'bg-amber-100 text-amber-800'
                         }`}
                       >
-                        {h.type === 'HALF_DAY' ? 'Half-Day (3h 45m)' : 'Full Holiday'}
+                        {h.type === 'HALF_DAY' ? 'Half-Day (4h 00m)' : 'Full Holiday'}
                       </span>
                     </div>
                     <div className="mt-0.5 text-[11px] text-slate-500">

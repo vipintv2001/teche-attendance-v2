@@ -15,7 +15,7 @@ export default function ManualOverrideModal({
 }) {
   const [employeeId, setEmployeeId] = useState('');
   const [date, setDate] = useState('');
-  const [checkInHHMM, setCheckInHHMM] = useState('09:30');
+  const [checkInHHMM, setCheckInHHMM] = useState('09:00');
   const [checkOutHHMM, setCheckOutHHMM] = useState('17:00');
   const [status, setStatus] = useState('COMPLETED');
   const [dailyTask, setDailyTask] = useState('');
@@ -31,7 +31,7 @@ export default function ManualOverrideModal({
     if (existingRecord) {
       const inHHMM = existingRecord.checkInTime
         ? formatTime24hIST(existingRecord.checkInTime)
-        : '09:30';
+        : '09:00';
       setCheckInHHMM(inHHMM);
 
       const outHHMM = existingRecord.checkOutTime
@@ -48,7 +48,7 @@ export default function ManualOverrideModal({
       );
       setDailyTask(existingRecord.dailyTask || '');
     } else {
-      setCheckInHHMM('09:30');
+      setCheckInHHMM('09:00');
       setCheckOutHHMM('17:00');
       setStatus('COMPLETED');
       setDailyTask('');

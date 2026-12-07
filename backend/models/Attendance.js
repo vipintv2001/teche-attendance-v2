@@ -45,6 +45,15 @@ const attendanceSchema = new mongoose.Schema({
     enum: ['CURRENTLY_WORKING', 'COMPLETED', 'MISSING_CHECKOUT'],
     default: 'CURRENTLY_WORKING'
   },
+  isLateCheckIn: {
+    type: Boolean,
+    default: false
+  },
+  attendanceCategory: {
+    type: String,
+    enum: ['PRESENT', 'QUARTER_DAY_ABSENT', 'HALF_DAY_ABSENT', 'FULL_DAY_ABSENT', 'PENDING'],
+    default: 'PENDING'
+  },
   checkInMethod: {
     type: String,
     enum: ['OFFICE_WIFI', 'OFFICE_GPS', 'ADMIN_MANUAL'],

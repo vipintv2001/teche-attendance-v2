@@ -4,6 +4,7 @@ import {
   CheckCircle2,
   Clock,
   History,
+  Info,
   Lock,
   LogIn,
   LogOut,
@@ -20,14 +21,17 @@ import {
 } from '../api/client';
 import { getCurrentCoordinates, getDeviceSignature } from '../utils/deviceUtils';
 import {
-  REQUIRED_SHIFT_MINUTES,
-  HALF_DAY_SHIFT_MINUTES,
   formatDatePretty,
   formatDuration,
   formatTime12hIST,
   getDaysInMonth,
+  getShiftTargetMinutesClient,
   getTodayISTClient
 } from '../utils/timeUtils';
+import {
+  getCategoryMeta,
+  getCompletedShiftStatusLabel
+} from '../utils/attendanceDisplay';
 import TecheLogo from '../components/TecheLogo';
 import PushSubscribeButton from '../components/PushSubscribeButton';
 
@@ -50,8 +54,7 @@ export default function EmployeePortal() {
   const [selectedEmployeeId, setSelectedEmployeeId] = useState('');
   const [manualIdMode, setManualIdMode] = useState(false);
 
-  // View 3 daily summary
-  const [dailyTask, setDailyTask] = useState('');
+  // View 3 elapsed shift timer
   const [elapsedMinutes, setElapsedMinutes] = useState(0);
 
   const [submitting, setSubmitting] = useState(false);
@@ -193,11 +196,6 @@ export default function EmployeePortal() {
 
   async function handleCheckOut(e) {
     e.preventDefault();
-    const trimmed = dailyTask.trim();
-    if (!trimmed) {
-      setError('Please enter your Daily Work Summary before tapping Check-Out.');
-      return;
-    }
 
     setSubmitting(true);
     setError('');
@@ -205,7 +203,6 @@ export default function EmployeePortal() {
 
     const { platform, screenSize } = getDeviceSignature();
     const basePayload = {
-      dailyTask: trimmed,
       platform,
       screenSize
     };
@@ -215,7 +212,6 @@ export default function EmployeePortal() {
       setViewState(data.state);
       setEmployee(data.employee || employee);
       setShift(data.shift || null);
-      setDailyTask('');
     } catch (err) {
       // Fallback to 100m GPS Geofence when not on Wi-Fi
       if (err.status === 403 && err.data?.error?.includes('Wi-Fi')) {
@@ -233,7 +229,6 @@ export default function EmployeePortal() {
           setViewState(gpsData.state);
           setEmployee(gpsData.employee || employee);
           setShift(gpsData.shift || null);
-          setDailyTask('');
           return;
         } catch (gpsErr) {
           setStatusNotice('');
@@ -342,8 +337,8 @@ export default function EmployeePortal() {
                 </div>
               ) : (
                 <>
-                  {/* 4 Compact Stat Cards */}
-                  <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                  {/* 6 Stat Boxes (2x3 mobile / 3x2 desktop) */}
+                  <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
                     <div className="rounded-2xl bg-emerald-50 p-3 ring-1 ring-emerald-200">
                       <div className="text-[10px] font-bold uppercase tracking-wider text-emerald-700">
                         Present
@@ -356,12 +351,42 @@ export default function EmployeePortal() {
 
                     <div className="rounded-2xl bg-rose-50 p-3 ring-1 ring-rose-200">
                       <div className="text-[10px] font-bold uppercase tracking-wider text-rose-700">
-                        Absent
+                        Full Day Absent
                       </div>
                       <div className="mt-1 text-lg font-extrabold text-rose-900">
-                        {historyData?.summary?.absentDays ?? 0}
+                        {historyData?.summary?.fullDayAbsentDays ?? 0}
                       </div>
                       <div className="text-[10px] text-rose-700">Days</div>
+                    </div>
+
+                    <div className="rounded-2xl bg-orange-50 p-3 ring-1 ring-orange-200">
+                      <div className="text-[10px] font-bold uppercase tracking-wider text-orange-700">
+                        Half Day Absent
+                      </div>
+                      <div className="mt-1 text-lg font-extrabold text-orange-900">
+                        {historyData?.summary?.halfDayAbsentDays ?? 0}
+                      </div>
+                      <div className="text-[10px] text-orange-700">Days</div>
+                    </div>
+
+                    <div className="rounded-2xl bg-amber-50 p-3 ring-1 ring-amber-200">
+                      <div className="text-[10px] font-bold uppercase tracking-wider text-amber-700">
+                        Quarter Day Absent
+                      </div>
+                      <div className="mt-1 text-lg font-extrabold text-amber-900">
+                        {historyData?.summary?.quarterDayAbsentDays ?? 0}
+                      </div>
+                      <div className="text-[10px] text-amber-700">Days</div>
+                    </div>
+
+                    <div className="rounded-2xl bg-purple-50 p-3 ring-1 ring-purple-200">
+                      <div className="text-[10px] font-bold uppercase tracking-wider text-purple-700">
+                        Late Check-In (&gt; 10:15 AM)
+                      </div>
+                      <div className="mt-1 text-lg font-extrabold text-purple-900">
+                        {historyData?.summary?.lateCheckInDays ?? 0}
+                      </div>
+                      <div className="text-[10px] text-purple-700">Days</div>
                     </div>
 
                     <div className="rounded-2xl bg-indigo-50 p-3 ring-1 ring-indigo-200">
@@ -372,16 +397,6 @@ export default function EmployeePortal() {
                         {formatDuration(historyData?.summary?.totalWorkedMinutes ?? 0)}
                       </div>
                       <div className="text-[10px] text-indigo-700">Worked</div>
-                    </div>
-
-                    <div className="rounded-2xl bg-amber-50 p-3 ring-1 ring-amber-200">
-                      <div className="text-[10px] font-bold uppercase tracking-wider text-amber-700">
-                        Shortfall
-                      </div>
-                      <div className="mt-1 text-base font-extrabold text-amber-900">
-                        {formatDuration(historyData?.summary?.totalShortfallMinutes ?? 0)}
-                      </div>
-                      <div className="text-[10px] text-amber-700">Needed</div>
                     </div>
                   </div>
 
@@ -401,14 +416,15 @@ export default function EmployeePortal() {
                         const isSunday = d.isSunday;
                         const isFullHoliday = holiday?.type === 'HOLIDAY';
                         const isHalfDay = holiday?.type === 'HALF_DAY';
-                        const targetMins = isHalfDay ? HALF_DAY_SHIFT_MINUTES : REQUIRED_SHIFT_MINUTES;
+                        const halfDayLabel = formatDuration(getShiftTargetMinutesClient(d.dateStr, true));
                         const isPast = d.dateStr < (historyData?.todayIST || getTodayISTClient());
                         const isToday = d.dateStr === (historyData?.todayIST || getTodayISTClient());
+                        const catMeta = record ? getCategoryMeta(record.attendanceCategory) : null;
 
                         return (
                           <div key={d.dateStr} className="p-3 text-xs">
-                            <div className="flex items-center justify-between">
-                              <div className="flex items-center gap-2">
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="flex flex-wrap items-center gap-1.5">
                                 <span className="font-bold text-slate-900">
                                   Day {d.day} ({d.weekdayShort})
                                 </span>
@@ -424,36 +440,30 @@ export default function EmployeePortal() {
                                 )}
                                 {isHalfDay && (
                                   <span className="rounded bg-blue-100 px-1.5 py-0.5 text-[10px] font-bold text-blue-800">
-                                    Half-Day (3h 45m)
+                                    Half-Day ({halfDayLabel})
                                   </span>
                                 )}
                               </div>
 
-                              <div>
+                              <div className="flex flex-wrap items-center justify-end gap-1">
                                 {record ? (
-                                  <span
-                                    className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${record.status === 'COMPLETED'
-                                        ? record.totalWorkedMinutes >= targetMins
-                                          ? 'bg-emerald-100 text-emerald-800'
-                                          : 'bg-rose-100 text-rose-800'
-                                        : record.status === 'MISSING_CHECKOUT'
-                                          ? 'bg-rose-100 text-rose-800'
-                                          : 'bg-indigo-100 text-indigo-800'
-                                      }`}
-                                  >
-                                    {record.status === 'COMPLETED'
-                                      ? record.totalWorkedMinutes >= targetMins
-                                        ? 'Completed'
-                                        : 'Shortfall'
-                                      : record.status === 'MISSING_CHECKOUT'
-                                        ? 'Missed Check-Out'
-                                        : 'Currently Working'}
-                                  </span>
+                                  <>
+                                    {record.isLateCheckIn && (
+                                      <span className="rounded bg-purple-100 px-1.5 py-0.5 text-[10px] font-bold text-purple-800">
+                                        Late
+                                      </span>
+                                    )}
+                                    <span
+                                      className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${catMeta.badgeClass}`}
+                                    >
+                                      {catMeta.label}
+                                    </span>
+                                  </>
                                 ) : isSunday || isFullHoliday ? (
                                   <span className="text-[10px] text-slate-400">Off</span>
                                 ) : isPast ? (
-                                  <span className="rounded bg-rose-50 px-1.5 py-0.5 text-[10px] font-bold text-rose-700 ring-1 ring-rose-200">
-                                    Absent
+                                  <span className="rounded bg-rose-100 px-1.5 py-0.5 text-[10px] font-bold text-rose-800">
+                                    Full Day Absent
                                   </span>
                                 ) : isToday ? (
                                   <span className="text-[10px] font-semibold text-slate-500">Today</span>
@@ -650,7 +660,7 @@ export default function EmployeePortal() {
                       </span>
                     </div>
                     <div className="flex items-center justify-between py-3 text-sm">
-                      <span className="text-slate-500">Est. Checkout</span>
+                      <span className="text-slate-500">Est. Checkout (+8h 00m)</span>
                       <span className="font-bold text-indigo-700">
                         {formatTime12hIST(shift.estCheckOutTime, false)}
                       </span>
@@ -696,32 +706,21 @@ export default function EmployeePortal() {
                         Elapsed Shift
                       </div>
                       <span
-                        className={`rounded-lg px-2.5 py-1 text-xs font-extrabold ${elapsedMinutes >= REQUIRED_SHIFT_MINUTES
+                        className={`rounded-lg px-2.5 py-1 text-xs font-extrabold ${elapsedMinutes >= getShiftTargetMinutesClient(shift.date || getTodayISTClient())
                             ? 'bg-emerald-50 text-emerald-700'
                             : 'bg-indigo-50 text-indigo-700'
                           }`}
                       >
-                        {formatDuration(elapsedMinutes)} / 7h 30m
+                        {formatDuration(elapsedMinutes)} / {formatDuration(getShiftTargetMinutesClient(shift.date || getTodayISTClient()))}
                       </span>
                     </div>
                   </div>
 
-                  <div>
-                    <label
-                      htmlFor="daily-work-summary"
-                      className="block text-xs font-bold uppercase tracking-wider text-slate-700"
-                    >
-                      DAILY WORK SUMMARY
-                    </label>
-                    <textarea
-                      id="daily-work-summary"
-                      rows={5}
-                      required
-                      value={dailyTask}
-                      onChange={(e) => setDailyTask(e.target.value)}
-                      placeholder="What tasks or modules did you work on today?..."
-                      className="mt-2 w-full rounded-2xl border border-slate-300 px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20"
-                    />
+                  <div className="flex items-start gap-3 rounded-2xl bg-amber-50 p-4 text-amber-900 ring-1 ring-amber-200">
+                    <Info className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" />
+                    <p className="text-xs font-semibold leading-relaxed">
+                      Check your ClickUp account and update your work summary before checkout.
+                    </p>
                   </div>
 
                   <button
@@ -783,7 +782,7 @@ export default function EmployeePortal() {
                       </span>
                     </div>
                     <div className="flex items-center justify-between py-3 text-sm">
-                      <span className="text-slate-500">Time Shortfall</span>
+                      <span className="text-slate-500">Time Shortfall (vs 8h 00m)</span>
                       <span
                         className={`font-bold ${shift.shortfallMinutes > 0
                             ? 'text-rose-600'
@@ -797,25 +796,18 @@ export default function EmployeePortal() {
                     </div>
                     <div className="flex items-center justify-between py-3 text-sm">
                       <span className="text-slate-500">Shift Status</span>
-                      {shift.shortfallMinutes > 0 ? (
-                        <span className="font-bold text-rose-600">
-                          -{formatDuration(shift.shortfallMinutes)} Short/Early
-                        </span>
-                      ) : (
-                        <span className="font-bold text-emerald-700">
-                          Completed
-                        </span>
-                      )}
+                      <span
+                        className={`rounded-lg px-2.5 py-1 text-xs font-bold ${
+                          getCategoryMeta(shift.attendanceCategory).badgeClass
+                        }`}
+                      >
+                        {getCompletedShiftStatusLabel(shift)}
+                      </span>
                     </div>
                   </div>
 
-                  <div className="rounded-2xl bg-white p-4 ring-1 ring-slate-200">
-                    <div className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                      LOGGED ACTIVITY SUMMARY
-                    </div>
-                    <p className="mt-2 text-sm italic leading-relaxed text-slate-800">
-                      &quot;{shift.dailyTask}&quot;
-                    </p>
+                  <div className="rounded-2xl bg-slate-50 px-4 py-3 text-center text-xs font-medium text-slate-500 ring-1 ring-slate-200">
+                    Work summary tracked in ClickUp.
                   </div>
 
                   <PushSubscribeButton

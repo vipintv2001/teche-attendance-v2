@@ -1,5 +1,15 @@
-export const REQUIRED_SHIFT_MINUTES = 450; // 7h 30m
-export const HALF_DAY_SHIFT_MINUTES = 225; // 3h 45m
+export const RULE_EFFECTIVE_DATE = '2026-12-08';
+export const REQUIRED_SHIFT_MINUTES = 480; // 8h 00m
+export const HALF_DAY_SHIFT_MINUTES = 240; // 4h 00m
+export const LEGACY_REQUIRED_SHIFT_MINUTES = 450; // 7h 30m (before 2026-12-08)
+export const LEGACY_HALF_DAY_SHIFT_MINUTES = 225; // 3h 45m (before 2026-12-08)
+
+export function getShiftTargetMinutesClient(dateStr, isHalfDay = false) {
+  if (dateStr && dateStr < RULE_EFFECTIVE_DATE) {
+    return isHalfDay ? LEGACY_HALF_DAY_SHIFT_MINUTES : LEGACY_REQUIRED_SHIFT_MINUTES;
+  }
+  return isHalfDay ? HALF_DAY_SHIFT_MINUTES : REQUIRED_SHIFT_MINUTES;
+}
 
 export function formatDuration(totalMinutes) {
   const safeMins = Math.max(0, Math.floor(Number(totalMinutes) || 0));
