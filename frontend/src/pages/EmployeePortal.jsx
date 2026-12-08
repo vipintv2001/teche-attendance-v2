@@ -274,8 +274,8 @@ export default function EmployeePortal() {
                 type="button"
                 onClick={() => setActiveTab('today')}
                 className={`flex-1 rounded-xl py-2 transition ${activeTab === 'today'
-                    ? 'bg-white text-slate-900 shadow-sm'
-                    : 'text-slate-500 hover:text-slate-900'
+                  ? 'bg-white text-slate-900 shadow-sm'
+                  : 'text-slate-500 hover:text-slate-900'
                   }`}
               >
                 Today
@@ -284,8 +284,8 @@ export default function EmployeePortal() {
                 type="button"
                 onClick={() => setActiveTab('history')}
                 className={`flex items-center justify-center gap-1.5 flex-1 rounded-xl py-2 transition ${activeTab === 'history'
-                    ? 'bg-white text-slate-900 shadow-sm'
-                    : 'text-slate-500 hover:text-slate-900'
+                  ? 'bg-white text-slate-900 shadow-sm'
+                  : 'text-slate-500 hover:text-slate-900'
                   }`}
               >
                 <History className="h-3.5 w-3.5 text-indigo-600" />
@@ -544,7 +544,7 @@ export default function EmployeePortal() {
                   </button>
 
                   <p className="text-center text-xs text-slate-500">
-                    Requires TechE Institute Wi-Fi or campus proximity (100m).
+                    Requires TechE Institute Wi-Fi or campus proximity (100m). Check-In opens at 9:30 AM IST.
                   </p>
 
                   <PushSubscribeButton
@@ -707,8 +707,8 @@ export default function EmployeePortal() {
                       </div>
                       <span
                         className={`rounded-lg px-2.5 py-1 text-xs font-extrabold ${elapsedMinutes >= getShiftTargetMinutesClient(shift.date || getTodayISTClient())
-                            ? 'bg-emerald-50 text-emerald-700'
-                            : 'bg-indigo-50 text-indigo-700'
+                          ? 'bg-emerald-50 text-emerald-700'
+                          : 'bg-indigo-50 text-indigo-700'
                           }`}
                       >
                         {formatDuration(elapsedMinutes)} / {formatDuration(getShiftTargetMinutesClient(shift.date || getTodayISTClient()))}
@@ -733,7 +733,7 @@ export default function EmployeePortal() {
                   </button>
 
                   <p className="text-center text-xs text-slate-500">
-                    Requires TechE Institute Wi-Fi or campus proximity (100m).
+                    Requires TechE Institute Wi-Fi or campus proximity (100m). Check-In opens at 9:30 AM IST.
                   </p>
 
                   <PushSubscribeButton
@@ -785,8 +785,8 @@ export default function EmployeePortal() {
                       <span className="text-slate-500">Time Shortfall (vs 8h 00m)</span>
                       <span
                         className={`font-bold ${shift.shortfallMinutes > 0
-                            ? 'text-rose-600'
-                            : 'text-emerald-700'
+                          ? 'text-rose-600'
+                          : 'text-emerald-700'
                           }`}
                       >
                         {shift.shortfallMinutes > 0
@@ -797,9 +797,8 @@ export default function EmployeePortal() {
                     <div className="flex items-center justify-between py-3 text-sm">
                       <span className="text-slate-500">Shift Status</span>
                       <span
-                        className={`rounded-lg px-2.5 py-1 text-xs font-bold ${
-                          getCategoryMeta(shift.attendanceCategory).badgeClass
-                        }`}
+                        className={`rounded-lg px-2.5 py-1 text-xs font-bold ${getCategoryMeta(shift.attendanceCategory).badgeClass
+                          }`}
                       >
                         {getCompletedShiftStatusLabel(shift)}
                       </span>

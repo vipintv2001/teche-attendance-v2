@@ -34,8 +34,8 @@ async function apiRequest(path, options = {}) {
 
   if (!response.ok) {
     const error = new Error(
-      (typeof data === 'object' && data?.error) ||
-        `Request failed with status ${response.status}`
+      (typeof data === 'object' && (data?.error || data?.message)) ||
+      `Request failed with status ${response.status}`
     );
     error.status = response.status;
     error.data = data;

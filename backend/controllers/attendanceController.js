@@ -8,6 +8,7 @@ const {
   calculateShiftDurations
 } = require('../utils/istTime');
 const {
+  getISTMinutesFromMidnight,
   isCheckInLateIST,
   evaluateAttendanceClassification,
   enrichAttendanceRecord
@@ -141,6 +142,13 @@ async function getSession(req, res) {
  */
 async function checkIn(req, res) {
   try {
+    const istMinutes = getISTMinutesFromMidnight(new Date());
+    if (istMinutes !== null && istMinutes < 570) {
+      return res.status(403).json({
+        message: 'Check-In is only allowed from 9:30 AM onwards.'
+      });
+    }
+
     const { employeeId, platform = '', screenSize = '' } = req.body || {};
     const requestedId = String(employeeId || '').trim().toUpperCase();
     const cleanPlatform = String(platform || '').trim();
